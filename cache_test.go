@@ -630,6 +630,46 @@ func TestTouch(t *testing.T) {
 	}
 }
 
+func TestTouchedCountReset(t *testing.T) {
+	cache := NewCache(1024)
+	key1 := []byte("key1")
+	key2 := []byte("key2")
+	val := []byte("val")
+
+	if err := cache.Set(key1, val, 60); err != nil {
+		t.Fatalf("Set key1: %v", err)
+	}
+	if err := cache.Set(key2, val, 60); err != nil {
+		t.Fatalf("Set key2: %v", err)
+	}
+	if err := cache.Touch(key1, 120); err != nil {
+		t.Fatalf("Touch key1: %v", err)
+	}
+	if err := cache.Touch(key2, 120); err != nil {
+		t.Fatalf("Touch key2: %v", err)
+	}
+	if got := cache.TouchedCount(); got != 2 {
+		t.Fatalf("touched count = %d, want 2", got)
+	}
+
+	cache.ResetStatistics()
+	if got := cache.TouchedCount(); got != 0 {
+		t.Fatalf("touched count after ResetStatistics = %d, want 0", got)
+	}
+
+	if err := cache.Touch(key1, 180); err != nil {
+		t.Fatalf("Touch key1 after ResetStatistics: %v", err)
+	}
+	if got := cache.TouchedCount(); got != 1 {
+		t.Fatalf("touched count after re-touch = %d, want 1", got)
+	}
+
+	cache.Clear()
+	if got := cache.TouchedCount(); got != 0 {
+		t.Fatalf("touched count after Clear = %d, want 0", got)
+	}
+}
+
 func TestAverageAccessTimeWhenUpdateInplace(t *testing.T) {
 	cache := NewCache(1024)
 
