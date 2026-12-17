@@ -458,6 +458,43 @@ func TestExpire(t *testing.T) {
 	}
 }
 
+func TestDelExpired(t *testing.T) {
+	now := uint32(1_700_000_000)
+	timer := new(mockTimer)
+	timer.SetNowCallback(func() uint32 { return now })
+	cache := NewCacheCustomTimer(1024, timer)
+	val := []byte("efgh")
+	if err := cache.Set([]byte("expired"), val, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("live"), val, 60); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("noexpire"), val, 0); err != nil {
+		t.Fatal(err)
+	}
+	now++
+
+	if cache.Del([]byte("expired")) {
+		t.Error("del should not return affected true for an expired key")
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count = %d, want 1", got)
+	}
+	if !cache.Del([]byte("live")) {
+		t.Error("del should return affected true for a key that has not expired")
+	}
+	if !cache.Del([]byte("noexpire")) {
+		t.Error("del should return affected true for a key without expiration")
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count after deleting live keys = %d, want 1", got)
+	}
+	if got := cache.EntryCount(); got != 0 {
+		t.Errorf("entry count = %d, want 0", got)
+	}
+}
+
 func TestTTL(t *testing.T) {
 	t.Run("with no expire key", testTTLWithNoExpireKey)
 	t.Run("with expire key, not yet expired", testTTLWithNotYetExpiredKey)
