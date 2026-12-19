@@ -69,7 +69,22 @@ No matter how many entries stored in it, there are only 512 pointers.
 The data set is sharded into 256 segments by the hash value of the key.
 Each segment has only two pointers, one is the ring buffer that stores keys and values, 
 the other one is the index slice which used to lookup for an entry.
-Each segment has its own lock, so it supports high concurrent access.
+
+### How concurrent writes work
+
+FreeCache uses one `sync.Mutex` per segment. Both `Set` and `Get` select a
+segment with the low eight bits of the key's hash (`hashVal & 255`) and hold
+that segment's lock while accessing its ring buffer and index.
+
+For example, two writes to segments 3 and 17 can run in parallel. Two writes
+to segment 3 take turns, even if the keys differ. A read from segment 3 also
+waits for a write to that segment to finish.
+
+For a read-modify-write on one key, use `Update`. Separate calls to `Get`
+and `Set` release the lock between calls, so another writer can intervene.
+`Update` holds the lock while calling the updater. Keep the callback short
+and avoid calling back into the cache, since taking the same lock again
+would deadlock.
 
 ## TODO
 
