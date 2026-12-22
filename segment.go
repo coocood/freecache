@@ -355,13 +355,17 @@ func (seg *segment) ttl(key []byte, hashVal uint64) (timeLeft uint32, err error)
 
 	if hdr.expireAt == 0 {
 		return
-	} else {
-		now := seg.timer.Now()
-		if !isExpired(hdr.expireAt, now) {
-			timeLeft = hdr.expireAt - now
-			return
-		}
 	}
+	now := seg.timer.Now()
+	if !isExpired(hdr.expireAt, now) {
+		timeLeft = hdr.expireAt - now
+		return
+	}
+	// Reap the expired entry like get, touch and del do, so that
+	// EntryCount and ExpiredCount stay consistent with the
+	// ErrNotFound reported here.
+	seg.delEntryPtr(slotId, slot, idx)
+	atomic.AddInt64(&seg.totalExpired, 1)
 	err = ErrNotFound
 	return
 }

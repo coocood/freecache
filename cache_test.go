@@ -495,6 +495,41 @@ func TestDelExpired(t *testing.T) {
 	}
 }
 
+func TestTTLExpiredReapsEntry(t *testing.T) {
+	now := uint32(1_700_000_000)
+	timer := new(mockTimer)
+	timer.SetNowCallback(func() uint32 { return now })
+	cache := NewCacheCustomTimer(1024, timer)
+	val := []byte("efgh")
+	if err := cache.Set([]byte("expired"), val, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("live"), val, 60); err != nil {
+		t.Fatal(err)
+	}
+	now++
+
+	if _, err := cache.TTL([]byte("expired")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ttl err = %v, want ErrNotFound", err)
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count = %d, want 1", got)
+	}
+	if got := cache.EntryCount(); got != 1 {
+		t.Errorf("entry count = %d, want 1 (only the live entry)", got)
+	}
+	// A second TTL call must not count the same expiration again.
+	if _, err := cache.TTL([]byte("expired")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second ttl err = %v, want ErrNotFound", err)
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count after second ttl = %d, want 1", got)
+	}
+	if ttl, err := cache.TTL([]byte("live")); err != nil || ttl != 59 {
+		t.Errorf("live ttl = %d, %v; want 59, nil", ttl, err)
+	}
+}
+
 func TestTTL(t *testing.T) {
 	t.Run("with no expire key", testTTLWithNoExpireKey)
 	t.Run("with expire key, not yet expired", testTTLWithNotYetExpiredKey)
