@@ -101,7 +101,7 @@ func (server *Server) Start(addr string) error {
 func copyN(buffer *bytes.Buffer, r *bufio.Reader, n int64) (err error) {
 	if n <= 512 {
 		var buf [512]byte
-		_, err = r.Read(buf[:n])
+		_, err = io.ReadFull(r, buf[:n])
 		if err != nil {
 			return
 		}
