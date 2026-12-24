@@ -236,7 +236,11 @@ func (rb *RingBuf) Resize(newSize int) {
 		copy(newData[n:], rb.data[:offset])
 	}
 	rb.data = newData
-	rb.index = 0
+	// The data now starts at 0, the next write goes after it.
+	rb.index = int(rb.end - rb.begin)
+	if rb.index == newSize {
+		rb.index = 0
+	}
 }
 
 func (rb *RingBuf) Skip(length int64) {
