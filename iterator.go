@@ -10,6 +10,9 @@ type Iterator struct {
 	segmentIdx int
 	slotIdx    int
 	entryIdx   int
+
+	// slotStarted reports whether entryIdx has been set for the current slot.
+	slotStarted bool
 }
 
 // Entry represents a key/value pair.
@@ -22,6 +25,10 @@ type Entry struct {
 // Next returns the next entry for the iterator.
 // The order of the entries is not guaranteed.
 // If there is no more entries to return, nil will be returned.
+//
+// It is safe to Del the entry that Next has just returned. Deleting any other
+// entry, or calling Set, while iterating can make the iterator skip an entry
+// or return one twice.
 func (it *Iterator) Next() *Entry {
 	for it.segmentIdx < 256 {
 		entry := it.nextForSegment(it.segmentIdx)
@@ -30,7 +37,7 @@ func (it *Iterator) Next() *Entry {
 		}
 		it.segmentIdx++
 		it.slotIdx = 0
-		it.entryIdx = 0
+		it.slotStarted = false
 	}
 	return nil
 }
@@ -45,17 +52,27 @@ func (it *Iterator) nextForSegment(segIdx int) *Entry {
 			return entry
 		}
 		it.slotIdx++
-		it.entryIdx = 0
+		it.slotStarted = false
 	}
 	return nil
 }
 
+// nextForSlot walks a slot from its last entry to its first. entryIdx is the
+// number of entries of the slot that are still to visit. Cache.Del closes the
+// gap of a deleted entry by shifting the entries after it one place down, so
+// deleting the entry that was just returned only moves entries that were
+// already visited.
 func (it *Iterator) nextForSlot(seg *segment, slotId int) *Entry {
 	slotOff := int32(it.slotIdx) * seg.slotCap
 	slot := seg.slotsData[slotOff : slotOff+seg.slotLens[it.slotIdx] : slotOff+seg.slotCap]
-	for it.entryIdx < len(slot) {
+	if !it.slotStarted || it.entryIdx > len(slot) {
+		// First visit of this slot, or the slot shrank since the last call.
+		it.entryIdx = len(slot)
+		it.slotStarted = true
+	}
+	for it.entryIdx > 0 {
+		it.entryIdx--
 		ptr := slot[it.entryIdx]
-		it.entryIdx++
 		now := seg.timer.Now()
 		var hdrBuf [ENTRY_HDR_SIZE]byte
 		seg.rb.ReadAt(hdrBuf[:], ptr.offset)
