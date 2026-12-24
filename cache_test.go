@@ -1004,6 +1004,80 @@ func TestIteratorExpireAt(t *testing.T) {
 	}
 }
 
+// sameSlotKeys returns n keys that hash to the same segment and the same slot.
+func sameSlotKeys(t *testing.T, n int) [][]byte {
+	t.Helper()
+	groups := make(map[uint32][][]byte)
+	for i := 0; i < 1<<22; i++ {
+		key := []byte(fmt.Sprintf("slot-key-%d", i))
+		h := hashFunc(key)
+		id := uint32(h&segmentAndOpVal)<<8 | uint32(uint8(h>>8))
+		groups[id] = append(groups[id], key)
+		if len(groups[id]) == n {
+			return groups[id]
+		}
+	}
+	t.Fatalf("could not find %d keys that share a segment and a slot", n)
+	return nil
+}
+
+func TestIteratorDelReturnedEntryDoesNotSkipNext(t *testing.T) {
+	cache := NewCache(minBufSize)
+	keys := sameSlotKeys(t, 2)
+	for i, key := range keys {
+		if err := cache.Set(key, []byte(strconv.Itoa(i)), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	it := cache.NewIterator()
+	first := it.Next()
+	if first == nil {
+		t.Fatal("expected a first entry")
+	}
+	if !cache.Del(first.Key) {
+		t.Fatalf("Del(%q) did not delete the entry", first.Key)
+	}
+
+	second := it.Next()
+	if second == nil {
+		t.Fatalf("iterator skipped the remaining entry; EntryCount = %d", cache.EntryCount())
+	}
+	if bytes.Equal(second.Key, first.Key) {
+		t.Fatalf("iterator returned %q twice", first.Key)
+	}
+	if extra := it.Next(); extra != nil {
+		t.Fatalf("unexpected extra entry %q", extra.Key)
+	}
+}
+
+func TestIteratorDelEveryReturnedEntry(t *testing.T) {
+	cache := NewCache(minBufSize)
+	keys := sameSlotKeys(t, 4)
+	for _, key := range keys {
+		if err := cache.Set(key, key, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	seen := make(map[string]int)
+	it := cache.NewIterator()
+	for e := it.Next(); e != nil; e = it.Next() {
+		seen[string(e.Key)]++
+		if !cache.Del(e.Key) {
+			t.Fatalf("Del(%q) did not delete the entry", e.Key)
+		}
+	}
+	for _, key := range keys {
+		if seen[string(key)] != 1 {
+			t.Fatalf("key %q was returned %d times, want 1", key, seen[string(key)])
+		}
+	}
+	if got := cache.EntryCount(); got != 0 {
+		t.Fatalf("EntryCount = %d, want 0", got)
+	}
+}
+
 func TestSetLargerEntryDeletesWrongEntry(t *testing.T) {
 	cachesize := 512 * 1024
 	cache := NewCache(cachesize)
