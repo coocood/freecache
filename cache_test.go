@@ -458,6 +458,78 @@ func TestExpire(t *testing.T) {
 	}
 }
 
+func TestDelExpired(t *testing.T) {
+	now := uint32(1_700_000_000)
+	timer := new(mockTimer)
+	timer.SetNowCallback(func() uint32 { return now })
+	cache := NewCacheCustomTimer(1024, timer)
+	val := []byte("efgh")
+	if err := cache.Set([]byte("expired"), val, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("live"), val, 60); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("noexpire"), val, 0); err != nil {
+		t.Fatal(err)
+	}
+	now++
+
+	if cache.Del([]byte("expired")) {
+		t.Error("del should not return affected true for an expired key")
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count = %d, want 1", got)
+	}
+	if !cache.Del([]byte("live")) {
+		t.Error("del should return affected true for a key that has not expired")
+	}
+	if !cache.Del([]byte("noexpire")) {
+		t.Error("del should return affected true for a key without expiration")
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count after deleting live keys = %d, want 1", got)
+	}
+	if got := cache.EntryCount(); got != 0 {
+		t.Errorf("entry count = %d, want 0", got)
+	}
+}
+
+func TestTTLExpiredReapsEntry(t *testing.T) {
+	now := uint32(1_700_000_000)
+	timer := new(mockTimer)
+	timer.SetNowCallback(func() uint32 { return now })
+	cache := NewCacheCustomTimer(1024, timer)
+	val := []byte("efgh")
+	if err := cache.Set([]byte("expired"), val, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Set([]byte("live"), val, 60); err != nil {
+		t.Fatal(err)
+	}
+	now++
+
+	if _, err := cache.TTL([]byte("expired")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ttl err = %v, want ErrNotFound", err)
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count = %d, want 1", got)
+	}
+	if got := cache.EntryCount(); got != 1 {
+		t.Errorf("entry count = %d, want 1 (only the live entry)", got)
+	}
+	// A second TTL call must not count the same expiration again.
+	if _, err := cache.TTL([]byte("expired")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second ttl err = %v, want ErrNotFound", err)
+	}
+	if got := cache.ExpiredCount(); got != 1 {
+		t.Errorf("expired count after second ttl = %d, want 1", got)
+	}
+	if ttl, err := cache.TTL([]byte("live")); err != nil || ttl != 59 {
+		t.Errorf("live ttl = %d, %v; want 59, nil", ttl, err)
+	}
+}
+
 func TestTTL(t *testing.T) {
 	t.Run("with no expire key", testTTLWithNoExpireKey)
 	t.Run("with expire key, not yet expired", testTTLWithNotYetExpiredKey)
@@ -627,6 +699,46 @@ func TestTouch(t *testing.T) {
 	}
 	if touched := cache.TouchedCount(); touched != 1 {
 		t.Fatalf("touched count should be 1, but %d returned", touched)
+	}
+}
+
+func TestTouchedCountReset(t *testing.T) {
+	cache := NewCache(1024)
+	key1 := []byte("key1")
+	key2 := []byte("key2")
+	val := []byte("val")
+
+	if err := cache.Set(key1, val, 60); err != nil {
+		t.Fatalf("Set key1: %v", err)
+	}
+	if err := cache.Set(key2, val, 60); err != nil {
+		t.Fatalf("Set key2: %v", err)
+	}
+	if err := cache.Touch(key1, 120); err != nil {
+		t.Fatalf("Touch key1: %v", err)
+	}
+	if err := cache.Touch(key2, 120); err != nil {
+		t.Fatalf("Touch key2: %v", err)
+	}
+	if got := cache.TouchedCount(); got != 2 {
+		t.Fatalf("touched count = %d, want 2", got)
+	}
+
+	cache.ResetStatistics()
+	if got := cache.TouchedCount(); got != 0 {
+		t.Fatalf("touched count after ResetStatistics = %d, want 0", got)
+	}
+
+	if err := cache.Touch(key1, 180); err != nil {
+		t.Fatalf("Touch key1 after ResetStatistics: %v", err)
+	}
+	if got := cache.TouchedCount(); got != 1 {
+		t.Fatalf("touched count after re-touch = %d, want 1", got)
+	}
+
+	cache.Clear()
+	if got := cache.TouchedCount(); got != 0 {
+		t.Fatalf("touched count after Clear = %d, want 0", got)
 	}
 }
 

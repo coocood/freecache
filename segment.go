@@ -330,7 +330,11 @@ func (seg *segment) del(key []byte, hashVal uint64) (affected bool) {
 	if !match {
 		return false
 	}
-	seg.delEntryPtr(slotId, slot, idx)
+	expireAt := seg.delEntryPtr(slotId, slot, idx)
+	if isExpired(expireAt, seg.timer.Now()) {
+		atomic.AddInt64(&seg.totalExpired, 1)
+		return false
+	}
 	return true
 }
 
@@ -351,13 +355,17 @@ func (seg *segment) ttl(key []byte, hashVal uint64) (timeLeft uint32, err error)
 
 	if hdr.expireAt == 0 {
 		return
-	} else {
-		now := seg.timer.Now()
-		if !isExpired(hdr.expireAt, now) {
-			timeLeft = hdr.expireAt - now
-			return
-		}
 	}
+	now := seg.timer.Now()
+	if !isExpired(hdr.expireAt, now) {
+		timeLeft = hdr.expireAt - now
+		return
+	}
+	// Reap the expired entry like get, touch and del do, so that
+	// EntryCount and ExpiredCount stay consistent with the
+	// ErrNotFound reported here.
+	seg.delEntryPtr(slotId, slot, idx)
+	atomic.AddInt64(&seg.totalExpired, 1)
 	err = ErrNotFound
 	return
 }
@@ -404,7 +412,7 @@ func (seg *segment) delEntryPtrByOffset(slotId uint8, hash16 uint16, offset int6
 	seg.delEntryPtr(slotId, slot, idx)
 }
 
-func (seg *segment) delEntryPtr(slotId uint8, slot []entryPtr, idx int) {
+func (seg *segment) delEntryPtr(slotId uint8, slot []entryPtr, idx int) (expireAt uint32) {
 	offset := slot[idx].offset
 	var entryHdrBuf [ENTRY_HDR_SIZE]byte
 	seg.rb.ReadAt(entryHdrBuf[:], offset)
@@ -414,6 +422,7 @@ func (seg *segment) delEntryPtr(slotId uint8, slot []entryPtr, idx int) {
 	copy(slot[idx:], slot[idx+1:])
 	seg.slotLens[slotId]--
 	atomic.AddInt64(&seg.entryCount, -1)
+	return entryHdr.expireAt
 }
 
 func entryPtrIdx(slot []entryPtr, hash16 uint16) (idx int) {
@@ -466,6 +475,7 @@ func (seg *segment) resetStatistics() {
 	atomic.StoreInt64(&seg.totalEvacuate, 0)
 	atomic.StoreInt64(&seg.totalExpired, 0)
 	atomic.StoreInt64(&seg.overwrites, 0)
+	atomic.StoreInt64(&seg.touched, 0)
 	atomic.StoreInt64(&seg.hitCount, 0)
 	atomic.StoreInt64(&seg.missCount, 0)
 }
@@ -488,6 +498,7 @@ func (seg *segment) clear() {
 	atomic.StoreInt64(&seg.totalEvacuate, 0)
 	atomic.StoreInt64(&seg.totalExpired, 0)
 	atomic.StoreInt64(&seg.overwrites, 0)
+	atomic.StoreInt64(&seg.touched, 0)
 }
 
 func (seg *segment) getSlot(slotId uint8) []entryPtr {
