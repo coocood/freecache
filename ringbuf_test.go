@@ -4,6 +4,38 @@ import (
 	"testing"
 )
 
+func TestRingBufWriteAfterResize(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		written string
+		newSize int
+		want    string
+	}{
+		{"grow a partly filled buffer", "abcdef", 16, "abcdefXYZ"},
+		{"grow a full buffer", "abcdefgh", 16, "abcdefghXYZ"},
+		{"grow a wrapped buffer", "0123abcdefgh", 16, "abcdefghXYZ"},
+		{"shrink to more than the data", "abc", 6, "abcXYZ"},
+		{"shrink to less than the data", "abcdefgh", 4, "hXYZ"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rb := NewRingBuf(8, 0)
+			for i := range []byte(tt.written) {
+				rb.Write([]byte(tt.written[i : i+1]))
+			}
+			rb.Resize(tt.newSize)
+			rb.Write([]byte("XYZ"))
+
+			got := make([]byte, rb.End()-rb.Begin())
+			if _, err := rb.ReadAt(got, rb.Begin()); err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRingBuf(t *testing.T) {
 	rb := NewRingBuf(16, 0)
 	for i := 0; i < 2; i++ {
