@@ -20,10 +20,14 @@ func TestRingBufWriteAfterResize(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rb := NewRingBuf(8, 0)
 			for i := range []byte(tt.written) {
-				rb.Write([]byte(tt.written[i : i+1]))
+				if _, err := rb.Write([]byte(tt.written[i : i+1])); err != nil {
+					t.Fatal(err)
+				}
 			}
 			rb.Resize(tt.newSize)
-			rb.Write([]byte("XYZ"))
+			if _, err := rb.Write([]byte("XYZ")); err != nil {
+				t.Fatal(err)
+			}
 
 			got := make([]byte, rb.End()-rb.Begin())
 			if _, err := rb.ReadAt(got, rb.Begin()); err != nil {
@@ -33,6 +37,29 @@ func TestRingBufWriteAfterResize(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRingBufResizeToZero(t *testing.T) {
+	rb := NewRingBuf(8, 0)
+	if _, err := rb.Write([]byte("abcdef")); err != nil {
+		t.Fatal(err)
+	}
+	rb.Resize(0)
+	if rb.Size() != 0 || rb.Begin() != rb.End() {
+		t.Fatalf("got size %d with data from %d to %d, want an empty buffer", rb.Size(), rb.Begin(), rb.End())
+	}
+
+	rb.Resize(8)
+	if _, err := rb.Write([]byte("XYZ")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, rb.End()-rb.Begin())
+	if _, err := rb.ReadAt(got, rb.Begin()); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "XYZ" {
+		t.Fatalf("got %q, want %q", got, "XYZ")
 	}
 }
 
