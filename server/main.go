@@ -187,12 +187,10 @@ func (down *Session) readLoop() {
 			if err != nil {
 				reply.Write(ERROR_UNSUPPORTED)
 			} else {
-				down.server.cache.Set(req.args[1], req.args[3], expire)
-				reply.Write(OK)
+				writeSetReply(reply, down.server.cache.Set(req.args[1], req.args[3], expire))
 			}
 		} else if len(req.args) == 3 && bytes.Equal(req.args[0], SET) {
-			down.server.cache.Set(req.args[1], req.args[2], 0)
-			reply.Write(OK)
+			writeSetReply(reply, down.server.cache.Set(req.args[1], req.args[2], 0))
 		} else if len(req.args) == 2 {
 			if bytes.Equal(req.args[0], GET) {
 				value, err := down.server.cache.Get(req.args[1])
@@ -225,8 +223,20 @@ func (down *Session) readLoop() {
 				reply.Write(ERROR_UNSUPPORTED)
 			}
 		}
+		if reply.Len() == 0 {
+			// Every request needs a reply, or the client waits for it.
+			reply.Write(ERROR_UNSUPPORTED)
+		}
 		down.replyChan <- reply
 	}
+}
+
+func writeSetReply(reply *bytes.Buffer, err error) {
+	if err != nil {
+		reply.WriteString("-ERR " + err.Error() + "\r\n")
+		return
+	}
+	reply.Write(OK)
 }
 
 func (down *Session) writeLoop() {
