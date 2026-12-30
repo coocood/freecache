@@ -1621,6 +1621,43 @@ func TestUpdate(t *testing.T) {
 	assertExpectations(4, true, false, val2, val2)
 }
 
+func TestUpdateSetError(t *testing.T) {
+	cache := NewCache(minBufSize)
+	key, original := []byte("key"), []byte("original")
+	if err := cache.Set(key, original, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	large := make([]byte, minBufSize/1024+1)
+	for _, tc := range []struct {
+		name       string
+		key, value []byte
+		wantFound  bool
+		wantErr    error
+	}{
+		{"large entry on hit", key, large, true, ErrLargeEntry},
+		{"large entry on miss", []byte("missing"), large, false, ErrLargeEntry},
+		{"large key", make([]byte, 65536), original, false, ErrLargeKey},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			found, replaced, err := cache.Update(tc.key, func([]byte, bool) ([]byte, bool, int) {
+				return tc.value, true, 0
+			})
+			if found != tc.wantFound || replaced || err != tc.wantErr {
+				t.Errorf("Update = (%t, %t, %v), want (%t, false, %v)", found, replaced, err, tc.wantFound, tc.wantErr)
+			}
+			got, err := cache.Get(tc.key)
+			if tc.wantFound {
+				if err != nil || !bytes.Equal(got, original) {
+					t.Errorf("Get = (%q, %v), want (%q, nil)", got, err, original)
+				}
+			} else if err != ErrNotFound {
+				t.Errorf("Get error = %v, want %v", err, ErrNotFound)
+			}
+		})
+	}
+}
+
 func TestBenchmarkCacheGetWithBuf(t *testing.T) {
 	alloc := testing.Benchmark(BenchmarkCacheGetWithBuf).AllocsPerOp()
 	if alloc > 0 {
