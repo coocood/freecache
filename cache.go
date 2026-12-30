@@ -197,11 +197,11 @@ func (cache *Cache) Update(key []byte, updater Updater) (found bool, replaced bo
 	} else {
 		err = nil // Clear ErrNotFound error since we're returning found flag
 	}
-	value, replaced, expireSeconds := updater(retValue, found)
-	if !replaced {
-		return
+	value, replace, expireSeconds := updater(retValue, found)
+	if replace {
+		err = cache.segments[segID].set(key, value, hashVal, expireSeconds)
+		replaced = err == nil
 	}
-	err = cache.segments[segID].set(key, value, hashVal, expireSeconds)
 	return
 }
 
