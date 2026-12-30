@@ -1,6 +1,7 @@
 package freecache
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -16,7 +17,7 @@ type StoppableTimer interface {
 	Timer
 
 	// Release resources of the timer, functionality may or may not be affected
-	// It is not called automatically, so user must call it just once
+	// It is not called automatically. Calling it more than once is safe.
 	Stop()
 }
 
@@ -34,9 +35,10 @@ func (timer defaultTimer) Now() uint32 {
 
 // Cached timer stores Unix time every second and returns the cached value
 type cachedTimer struct {
-	now    uint32
-	ticker *time.Ticker
-	done   chan bool
+	now      uint32
+	ticker   *time.Ticker
+	done     chan bool
+	stopOnce sync.Once
 }
 
 // Create cached timer and start runtime timer that updates time every second
@@ -58,12 +60,10 @@ func (timer *cachedTimer) Now() uint32 {
 
 // Stop runtime timer and finish routine that updates time
 func (timer *cachedTimer) Stop() {
-	timer.ticker.Stop()
-	timer.done <- true
-	close(timer.done)
-
-	timer.done = nil
-	timer.ticker = nil
+	timer.stopOnce.Do(func() {
+		timer.ticker.Stop()
+		close(timer.done)
+	})
 }
 
 // Periodically check and update  of time
