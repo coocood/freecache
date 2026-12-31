@@ -484,8 +484,11 @@ func (seg *segment) clear() {
 	bufSize := len(seg.rb.data)
 	seg.rb.Reset(0)
 	seg.vacuumLen = int64(bufSize)
-	seg.slotCap = 1
-	seg.slotsData = make([]entryPtr, 256*seg.slotCap)
+	// Resetting slot lengths hides old entries. Only replace a grown index.
+	if seg.slotCap > 1 {
+		seg.slotCap = 1
+		seg.slotsData = make([]entryPtr, 256*seg.slotCap)
+	}
 	for i := 0; i < len(seg.slotLens); i++ {
 		seg.slotLens[i] = 0
 	}

@@ -128,6 +128,38 @@ func TestFreeCache(t *testing.T) {
 		cache.HitRate(), cache.EvacuateCount(), cache.EntryCount(), cache.AverageAccessTime(), cache.ExpiredCount())
 }
 
+func TestClearReusesInitialSlots(t *testing.T) {
+	cache := NewCache(minBufSize)
+	key, value := []byte("key"), []byte("value")
+	allocs := testing.AllocsPerRun(10, func() {
+		if err := cache.Set(key, value, 0); err != nil {
+			t.Fatal(err)
+		}
+		cache.Clear()
+	})
+	if allocs != 0 {
+		t.Errorf("Set and Clear without slot growth allocated %v times, want 0", allocs)
+	}
+	if _, err := cache.Get(key); err != ErrNotFound {
+		t.Fatalf("Get after Clear: got %v, want ErrNotFound", err)
+	}
+}
+
+func BenchmarkCacheFillAndClear(b *testing.B) {
+	cache := NewCache(4 << 20)
+	value := bytes.Repeat([]byte("v"), 64)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for k := int64(0); k < 1024; k++ {
+			if err := cache.SetInt(k, value, 0); err != nil {
+				b.Fatal(err)
+			}
+		}
+		cache.Clear()
+	}
+}
+
 func TestOverwrite(t *testing.T) {
 	cache := NewCache(1024)
 	key := []byte("abcd")
